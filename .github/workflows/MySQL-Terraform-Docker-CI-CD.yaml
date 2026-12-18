@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
+      MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
       TF_VAR_mysql_root_password: ${{ secrets.MYSQL_ROOT_PASSWORD }}
 
     steps:
@@ -31,6 +32,13 @@ jobs:
       # 3. Check Terraform
       - name: Terraform Version
         run: terraform version
+
+      - name: Validate MySQL root password
+        run: |
+          if [ -z "$MYSQL_ROOT_PASSWORD" ]; then
+            echo "::error::Set the MYSQL_ROOT_PASSWORD repository secret."
+            exit 1
+          fi
 
       # 4. Initialize Terraform
       - name: Terraform Init
@@ -124,10 +132,3 @@ jobs:
           docker exec mysql-terraform-db \
             mysql -uroot -p"$MYSQL_ROOT_PASSWORD" company_db \
             -e "SELECT * FROM employees;"
-
-      # 15. Terraform Destroy
-      - name: Terraform Destroy
-        if: always()
-        working-directory: terraform
-        run: terraform destroy -auto-approve
-        continue-on-error: true  
