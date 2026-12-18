@@ -132,3 +132,11 @@ jobs:
           docker exec mysql-terraform-db \
             mysql -uroot -p"$MYSQL_ROOT_PASSWORD" company_db \
             -e "SELECT * FROM employees;"
+
+
+        # 15. Terraform Destroy
+      - name: Terraform Destroy
+        if: always()
+        working-directory: terraform
+        run: terraform destroy -auto-approve
+        continue-on-error: true         
