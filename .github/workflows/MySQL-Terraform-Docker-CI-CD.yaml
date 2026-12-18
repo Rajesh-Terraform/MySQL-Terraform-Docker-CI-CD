@@ -1,0 +1,133 @@
+name: MySQL Terraform Docker CI-CD
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+jobs:
+
+  mysql-deployment:
+
+    runs-on: ubuntu-latest
+
+    env:
+      TF_VAR_mysql_root_password: ${{ secrets.MYSQL_ROOT_PASSWORD }}
+
+    steps:
+
+      # 1. Checkout repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # 2. Setup Terraform
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      # 3. Check Terraform
+      - name: Terraform Version
+        run: terraform version
+
+      # 4. Initialize Terraform
+      - name: Terraform Init
+        working-directory: terraform
+        run: terraform init
+
+      # 5. Terraform Format
+      - name: Terraform Format
+        working-directory: terraform
+        run: terraform fmt -check -recursive
+
+      # 6. Terraform Validate
+      - name: Terraform Validate
+        working-directory: terraform
+        run: terraform validate
+
+      # 7. Terraform Plan
+      - name: Terraform Plan
+        working-directory: terraform
+        run: terraform plan
+
+      # 8. Terraform Apply
+      - name: Terraform Apply
+        working-directory: terraform
+        run: terraform apply -auto-approve
+
+      # 9. Wait for MySQL
+      - name: Wait for MySQL
+        run: |
+          for i in {1..30}; do
+
+            if docker exec mysql-terraform-db \
+              mysqladmin ping \
+              -h 127.0.0.1 \
+              -uroot \
+              -p"$MYSQL_ROOT_PASSWORD" \
+              --silent; then
+
+              echo "MySQL is ready!"
+              exit 0
+            fi
+
+            echo "Waiting for MySQL..."
+            sleep 5
+
+          done
+
+          docker logs mysql-terraform-db
+          exit 1
+
+      # 10. Verify database
+      - name: Verify Database
+        run: |
+          docker exec mysql-terraform-db \
+            mysql -uroot -p"$MYSQL_ROOT_PASSWORD" \
+            -e "SHOW DATABASES;"
+
+      # 11. Verify tables
+      - name: Verify Tables  
+        run: |
+          docker exec mysql-terraform-db \
+            mysql -uroot -p"$MYSQL_ROOT_PASSWORD" company_db \
+            -e "SHOW TABLES;"
+
+      # 12. Execute SQL tests
+      - name: Execute SQL Tests
+        run: |
+          docker exec -i mysql-terraform-db \
+            mysql -uroot -p"$MYSQL_ROOT_PASSWORD" company_db \
+            < tests/test-database.sql
+
+      # 13. Validate employee records
+      - name: Validate Employee Records
+        run: |
+          COUNT=$(docker exec mysql-terraform-db \
+            mysql -N -uroot -p"$MYSQL_ROOT_PASSWORD" company_db \
+            -e "SELECT COUNT(*) FROM employees;")
+
+          echo "Total employees: $COUNT"
+
+          if [ "$COUNT" -ne 3 ]; then
+            echo "Employee validation failed!"
+            exit 1
+          fi
+
+          echo "Employee validation successful!"
+
+      # 14. Display employee records
+      - name: Display Employee Records
+        run: |
+          docker exec mysql-terraform-db \
+            mysql -uroot -p"$MYSQL_ROOT_PASSWORD" company_db \
+            -e "SELECT * FROM employees;"
+
+      # 15. Terraform Destroy
+      - name: Terraform Destroy
+        if: always()
+        working-directory: terraform
+        run: terraform destroy -auto-approve
+        continue-on-error: true  
